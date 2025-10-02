@@ -12,8 +12,7 @@ import time
 
 from environment import Environment
 from agents import Agent, AgentInitializer
-from force_behavior import ForceBehavior  # New force-based approach
-from behavior import AgentBehavior         # Original payoff-based approach
+from force_behavior import ForceBehavior  # Force-based approach
 from visualization import SimulationVisualizer
 import config
 
@@ -24,8 +23,7 @@ class ForceBasedSimulation:
     def __init__(self, total_agents: int = 200,
                  type_switch_probability: float = 0.002,
                  max_speed: float = 2.0,
-                 time_step: float = 0.1,
-                 use_force_approach: bool = True):
+                 time_step: float = 0.1):
         """Initialize the force-based simulation.
 
         Args:
@@ -33,7 +31,6 @@ class ForceBasedSimulation:
             type_switch_probability: Probability of type switching per step
             max_speed: Maximum agent speed
             time_step: Simulation time step size
-            use_force_approach: If True, use force-based movement; if False, use payoff-based
         """
         # Set random seed
         np.random.seed(config.RANDOM_SEED)
@@ -45,23 +42,13 @@ class ForceBasedSimulation:
         self.agent_initializer = AgentInitializer(self.environment, config.RANDOM_SEED)
         self.agents = self.agent_initializer.create_crowded_population(total_agents)
 
-        # Create behavior system - choose approach
-        self.use_force_approach = use_force_approach
-
-        if use_force_approach:
-            self.behavior = ForceBehavior(
-                environment=self.environment,
-                type_switch_probability=type_switch_probability,
-                max_speed=max_speed
-            )
-            print("Using FORCE-BASED movement approach")
-        else:
-            self.behavior = AgentBehavior(
-                environment=self.environment,
-                type_switch_probability=type_switch_probability,
-                movement_speed=max_speed
-            )
-            print("Using PAYOFF-BASED movement approach")
+        # Create force-based behavior system
+        self.behavior = ForceBehavior(
+            environment=self.environment,
+            type_switch_probability=type_switch_probability,
+            max_speed=max_speed
+        )
+        print("Using FORCE-BASED movement approach")
 
         # Simulation parameters
         self.time_step = time_step
@@ -85,8 +72,7 @@ class ForceBasedSimulation:
         Args:
             interval: Animation update interval in milliseconds
         """
-        approach_name = "Force-Based" if self.use_force_approach else "Payoff-Based"
-        print(f"Starting {approach_name} animated simulation...")
+        print("Starting Force-Based animated simulation...")
         print(f"Agents: {len(self.agents)}")
         print(f"Time step: {self.time_step}s")
         print(f"Animation interval: {interval}ms")
@@ -121,13 +107,9 @@ class ForceBasedSimulation:
         if self.current_time >= self.max_time:
             return []
 
-        # Update all agents - different call signature for force-based approach
-        if self.use_force_approach:
-            for agent in self.agents:
-                self.behavior.update_agent_behavior(agent, self.time_step, self.agents)
-        else:
-            for agent in self.agents:
-                self.behavior.update_agent_behavior(agent, self.time_step)
+        # Update all agents using force-based approach
+        for agent in self.agents:
+            self.behavior.update_agent_behavior(agent, self.time_step, self.agents)
 
         # Update visualization
         self._update_visualization()
@@ -163,16 +145,10 @@ class ForceBasedSimulation:
 
         # Add time and statistics to title
         stats = self.behavior.get_behavior_statistics(self.agents)
-        approach_name = "Force-Based" if self.use_force_approach else "Payoff-Based"
 
-        title = f"{approach_name} - Time: {self.current_time:.1f}s | Avg Payoff: {stats['average_payoff']:.2f}"
-
-        # Add force-specific stats if using force approach
-        if self.use_force_approach and hasattr(stats, 'average_speed'):
-            title += f" | Avg Speed: {stats.get('average_speed', 0):.2f}"
-            title += f" | Repulsion: {stats.get('agents_with_repulsion', 0)}"
-        else:
-            title += f" | Unhappy: {stats['unhappy_agents']}"
+        title = f"Force-Based - Time: {self.current_time:.1f}s | Avg Payoff: {stats['average_payoff']:.2f}"
+        title += f" | Avg Speed: {stats.get('average_speed', 0):.2f}"
+        title += f" | Repulsion: {stats.get('agents_with_repulsion', 0)}"
 
         self.ax.set_title(title, fontsize=12, fontweight='bold')
 
@@ -183,7 +159,7 @@ class ForceBasedSimulation:
         """Collect statistics for analysis."""
         stats = self.behavior.get_behavior_statistics(self.agents)
         stats['time'] = self.current_time
-        stats['approach'] = 'force' if self.use_force_approach else 'payoff'
+        stats['approach'] = 'force'
 
         # Add zone occupancy
         zone_occupancy = {}
@@ -198,8 +174,7 @@ class ForceBasedSimulation:
 
         # Print periodic updates
         if len(self.stats_history) % 5 == 0:  # Every 5 collections
-            approach_name = "Force" if self.use_force_approach else "Payoff"
-            print(f"[{approach_name}] Time: {self.current_time:.1f}s | "
+            print(f"[Force] Time: {self.current_time:.1f}s | "
                   f"Avg Payoff: {stats['average_payoff']:.2f} | "
                   f"Dance: {zone_occupancy.get('dance_main', 0)} | "
                   f"Bar: {zone_occupancy.get('bar_main', 0)} | "
@@ -211,8 +186,7 @@ class ForceBasedSimulation:
         Args:
             max_steps: Maximum number of steps to run
         """
-        approach_name = "Force-Based" if self.use_force_approach else "Payoff-Based"
-        print(f"Step-by-step {approach_name} simulation mode")
+        print("Step-by-step Force-Based simulation mode")
         print("Press Enter to advance each step, 'q' to quit")
         print()
 
@@ -221,12 +195,8 @@ class ForceBasedSimulation:
             self.current_time = step * self.time_step
 
             # Update all agents
-            if self.use_force_approach:
-                for agent in self.agents:
-                    self.behavior.update_agent_behavior(agent, self.time_step, self.agents)
-            else:
-                for agent in self.agents:
-                    self.behavior.update_agent_behavior(agent, self.time_step)
+            for agent in self.agents:
+                self.behavior.update_agent_behavior(agent, self.time_step, self.agents)
 
             # Update visualization
             self._update_visualization()
@@ -235,12 +205,8 @@ class ForceBasedSimulation:
             stats = self.behavior.get_behavior_statistics(self.agents)
             print(f"Step {step}: Time {self.current_time:.1f}s | "
                   f"Avg Payoff: {stats['average_payoff']:.2f}")
-
-            if self.use_force_approach:
-                print(f"  Avg Speed: {stats.get('average_speed', 0):.2f} | "
-                      f"Agents with Repulsion: {stats.get('agents_with_repulsion', 0)}")
-            else:
-                print(f"  Unhappy Agents: {stats['unhappy_agents']}")
+            print(f"  Avg Speed: {stats.get('average_speed', 0):.2f} | "
+                  f"Agents with Repulsion: {stats.get('agents_with_repulsion', 0)}")
 
             # Wait for user input
             user_input = input("Press Enter for next step, 'q' to quit: ").strip().lower()
@@ -259,7 +225,7 @@ class ForceBasedSimulation:
             return {}
 
         summary = {
-            'approach': 'force-based' if self.use_force_approach else 'payoff-based',
+            'approach': 'force-based',
             'total_time_simulated': self.current_time,
             'total_agents': len(self.agents),
             'initial_stats': self.stats_history[0] if self.stats_history else {},
@@ -267,112 +233,44 @@ class ForceBasedSimulation:
             'average_payoff_over_time': [s['average_payoff'] for s in self.stats_history],
         }
 
-        if self.use_force_approach:
-            summary['average_speed_over_time'] = [s.get('average_speed', 0) for s in self.stats_history]
-            summary['repulsion_events_over_time'] = [s.get('agents_with_repulsion', 0) for s in self.stats_history]
-        else:
-            summary['unhappy_agents_over_time'] = [s['unhappy_agents'] for s in self.stats_history]
+        summary['average_speed_over_time'] = [s.get('average_speed', 0) for s in self.stats_history]
+        summary['repulsion_events_over_time'] = [s.get('agents_with_repulsion', 0) for s in self.stats_history]
 
         return summary
 
 
-def compare_approaches():
-    """Run both approaches for comparison."""
-    print("COMPARISON MODE: Running both Force-Based and Payoff-Based approaches")
-    print("=" * 70)
-
-    # Test parameters
-    test_agents = 150
-    test_time_steps = 200
-
-    # Run force-based approach
-    print("\n1. Running Force-Based Approach...")
-    force_sim = ForceBasedSimulation(
-        total_agents=test_agents,
-        use_force_approach=True,
-        time_step=0.1
-    )
-
-    # Run payoff-based approach
-    print("\n2. Running Payoff-Based Approach...")
-    payoff_sim = ForceBasedSimulation(
-        total_agents=test_agents,
-        use_force_approach=False,
-        time_step=0.1
-    )
-
-    print("\nBoth simulations initialized. Choose visualization mode:")
-    print("1. Force-based animated")
-    print("2. Payoff-based animated")
-    print("3. Force-based step-by-step")
-    print("4. Payoff-based step-by-step")
-
-    try:
-        choice = input("Enter choice (1-4): ").strip()
-
-        if choice == "1":
-            force_sim.run_animated_simulation(interval=100)
-        elif choice == "2":
-            payoff_sim.run_animated_simulation(interval=100)
-        elif choice == "3":
-            force_sim.run_step_by_step_simulation(max_steps=50)
-        elif choice == "4":
-            payoff_sim.run_step_by_step_simulation(max_steps=50)
-        else:
-            print("Invalid choice, running force-based animation...")
-            force_sim.run_animated_simulation(interval=100)
-
-    except KeyboardInterrupt:
-        print("\nSimulation interrupted by user")
-
-
 def main():
     """Main function to run the force-based simulation."""
-    print("NIGHTCLUB SIMULATION - FORCE-BASED MOVEMENT APPROACH")
-    print("=" * 55)
+    print("NIGHTCLUB SIMULATION - FORCE-BASED MOVEMENT")
+    print("=" * 45)
 
-    print("Choose mode:")
-    print("1. Force-based approach only")
-    print("2. Payoff-based approach only")
-    print("3. Compare both approaches")
+    print("Choose visualization mode:")
+    print("1. Real-time animated simulation")
+    print("2. Step-by-step manual simulation")
 
     try:
-        mode_choice = input("Enter choice (1-3): ").strip()
+        choice = input("Enter choice (1 or 2): ").strip()
 
-        if mode_choice == "1":
-            sim = ForceBasedSimulation(use_force_approach=True)
-            print("\nChoose visualization:")
-            print("1. Real-time animated")
-            print("2. Step-by-step")
-            viz_choice = input("Enter choice (1-2): ").strip()
+        # Create simulation
+        sim = ForceBasedSimulation(
+            total_agents=200,
+            type_switch_probability=0.005,
+            max_speed=2.0,
+            time_step=0.1
+        )
 
-            if viz_choice == "2":
-                sim.run_step_by_step_simulation()
-            else:
-                sim.run_animated_simulation()
-
-        elif mode_choice == "2":
-            sim = ForceBasedSimulation(use_force_approach=False)
-            print("\nChoose visualization:")
-            print("1. Real-time animated")
-            print("2. Step-by-step")
-            viz_choice = input("Enter choice (1-2): ").strip()
-
-            if viz_choice == "2":
-                sim.run_step_by_step_simulation()
-            else:
-                sim.run_animated_simulation()
-
-        elif mode_choice == "3":
-            compare_approaches()
-
+        if choice == "2":
+            sim.run_step_by_step_simulation(max_steps=50)
         else:
-            print("Invalid choice, running force-based approach...")
-            sim = ForceBasedSimulation(use_force_approach=True)
-            sim.run_animated_simulation()
+            sim.run_animated_simulation(interval=100)
 
     except KeyboardInterrupt:
         print("\nSimulation interrupted by user")
+
+    except EOFError:
+        print("No input provided, running animated simulation...")
+        sim = ForceBasedSimulation()
+        sim.run_animated_simulation()
 
 
 if __name__ == "__main__":

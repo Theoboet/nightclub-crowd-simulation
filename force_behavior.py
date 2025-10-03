@@ -23,9 +23,12 @@ class ForceBehavior:
                  type_switch_probability: float = 0.01,
                  max_speed: float = 2.0,
                  k_g: float = 1.0,      # Goal force strength
+                 k_dj: float = 1.5,     # DJ attraction strength
                  eta: float = 5.0,      # Repulsion force strength
+                 eta_wall: float = 3.0, # Wall repulsion force strength
                  beta: float = 0.7,     # Momentum coefficient
                  d_safe: float = 1.5,   # Safe distance for repulsion
+                 d_wall: float = 2.0,   # Wall distance for repulsion
                  p: float = 2.0,        # Repulsion power
                  w_g: float = 0.6,      # Goal weight
                  w_r: float = 0.3,      # Repulsion weight
@@ -37,9 +40,12 @@ class ForceBehavior:
             type_switch_probability: Probability of type switching per time step
             max_speed: Maximum agent speed
             k_g: Goal vector strength coefficient
-            eta: Repulsion force strength
+            k_dj: DJ attraction strength coefficient
+            eta: Repulsion force strength from other agents
+            eta_wall: Repulsion force strength from walls
             beta: Momentum coefficient (velocity persistence)
-            d_safe: Safe distance threshold for repulsion
+            d_safe: Safe distance threshold for agent repulsion
+            d_wall: Safe distance threshold for wall repulsion
             p: Power for repulsion force calculation
             w_g: Weight for goal component
             w_r: Weight for repulsion component
@@ -51,9 +57,12 @@ class ForceBehavior:
 
         # Force parameters
         self.k_g = k_g
+        self.k_dj = k_dj
         self.eta = eta
+        self.eta_wall = eta_wall
         self.beta = beta
         self.d_safe = d_safe
+        self.d_wall = d_wall
         self.p = p
 
         # Weights
@@ -148,15 +157,21 @@ class ForceBehavior:
         # Step 1: Compute goal vector
         v_goal = self._compute_goal_vector(agent)
 
-        # Step 2: Compute repulsion vector
+        # Step 2: Compute DJ attraction vector (for dancers with high gaina)
+        v_dj = self._compute_dj_attraction(agent)
+
+        # Step 3: Compute repulsion vector from other agents
         v_rep = self._compute_repulsion_vector(agent, all_agents)
 
-        # Step 3: Compute momentum vector
+        # Step 4: Compute wall repulsion vector
+        v_wall = self._compute_wall_repulsion(agent)
+
+        # Step 5: Compute momentum vector
         v_mom = self.beta * v_prev
 
-        # Step 4: Combine forces
-        v_combined = (self.w_g * v_goal +
-                     self.w_r * v_rep +
+        # Step 6: Combine forces (DJ attraction added to goal, wall repulsion added to regular repulsion)
+        v_combined = (self.w_g * (v_goal + v_dj) +
+                     self.w_r * (v_rep + v_wall) +
                      self.w_m * v_mom)
 
         # Step 5: Clamp to max speed
@@ -223,6 +238,55 @@ class ForceBehavior:
         goal_hat = np.array([dx / distance, dy / distance])
         return self.k_g * goal_hat
 
+    def _compute_dj_attraction(self, agent: Agent) -> np.ndarray:
+        """Compute DJ attraction force for dancers based on gaina level.
+
+        Args:
+            agent: Agent to compute DJ attraction for
+
+        Returns:
+            DJ attraction vector as numpy array
+        """
+        # Only dancers are attracted to DJ
+        if agent.type != AgentType.DANCER:
+            return np.array([0.0, 0.0])
+
+        # Get current position
+        x, y = agent.get_position()
+
+        # Check if agent is in dance floor
+        current_zone = self.environment.get_zone_by_point(x, y)
+        if not current_zone or current_zone.role != 'dance':
+            return np.array([0.0, 0.0])
+
+        # Get DJ booth location
+        if 'dj_booth' not in self.environment.zones:
+            return np.array([0.0, 0.0])
+
+        dj_zone = self.environment.zones['dj_booth']
+        dj_center = dj_zone.get_center()
+
+        # Target point: front edge of dance floor near DJ
+        # DJ is at bottom (y=5-8), so target y should be around 8-9
+        target_x = dj_center[0]  # Center x of DJ booth
+        target_y = 9.0  # Just in front of DJ booth
+
+        # Direction to target
+        dx = target_x - x
+        dy = target_y - y
+        distance = np.sqrt(dx**2 + dy**2)
+
+        if distance < 0.5:  # Very close to target
+            return np.array([0.0, 0.0])
+
+        # Normalize direction
+        direction = np.array([dx / distance, dy / distance])
+
+        # Scale by gaina level (0.0 = no attraction, 1.0 = max attraction)
+        attraction_strength = self.k_dj * agent.gaina_level
+
+        return attraction_strength * direction
+
     def _compute_repulsion_vector(self, agent: Agent, all_agents: List[Agent]) -> np.ndarray:
         """Compute repulsion force from nearby agents.
 
@@ -258,6 +322,48 @@ class ForceBehavior:
             return repulsion_magnitude * nearest_direction
         else:
             return np.array([0.0, 0.0])
+
+    def _compute_wall_repulsion(self, agent: Agent) -> np.ndarray:
+        """Compute repulsion force from outer walls of the nightclub.
+
+        Args:
+            agent: Agent to compute wall repulsion for
+
+        Returns:
+            Wall repulsion vector as numpy array
+        """
+        x, y = agent.get_position()
+
+        # Calculate distance to each outer wall
+        dist_left = x - 0
+        dist_right = self.environment.width - x
+        dist_bottom = y - 0
+        dist_top = self.environment.height - y
+
+        # Initialize repulsion vector
+        v_wall = np.array([0.0, 0.0])
+
+        # Left wall repulsion (push right)
+        if dist_left < self.d_wall:
+            magnitude = self.eta_wall * ((self.d_wall - dist_left) ** self.p)
+            v_wall[0] += magnitude
+
+        # Right wall repulsion (push left)
+        if dist_right < self.d_wall:
+            magnitude = self.eta_wall * ((self.d_wall - dist_right) ** self.p)
+            v_wall[0] -= magnitude
+
+        # Bottom wall repulsion (push up)
+        if dist_bottom < self.d_wall:
+            magnitude = self.eta_wall * ((self.d_wall - dist_bottom) ** self.p)
+            v_wall[1] += magnitude
+
+        # Top wall repulsion (push down)
+        if dist_top < self.d_wall:
+            magnitude = self.eta_wall * ((self.d_wall - dist_top) ** self.p)
+            v_wall[1] -= magnitude
+
+        return v_wall
 
     def _clamp_to_max_speed(self, velocity: np.ndarray) -> np.ndarray:
         """Clamp velocity to maximum speed.

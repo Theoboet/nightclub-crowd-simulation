@@ -40,7 +40,12 @@ class ForceBasedSimulation:
 
         # Initialize agents
         self.agent_initializer = AgentInitializer(self.environment, config.RANDOM_SEED)
-        self.agents = self.agent_initializer.create_crowded_population(total_agents)
+        self.agents = self.agent_initializer.create_crowded_population(
+            total_agents=total_agents,
+            dancer_proportion=config.DANCER_PROPORTION,
+            drinker_proportion=config.DRINKER_PROPORTION,
+            wallflower_proportion=config.WALLFLOWER_PROPORTION
+        )
 
         # Use config values if not provided
         if type_switch_probability is None:
@@ -54,9 +59,12 @@ class ForceBasedSimulation:
             type_switch_probability=type_switch_probability,
             max_speed=max_speed,
             k_g=config.K_G,
+            k_dj=config.K_DJ,
             eta=config.ETA,
+            eta_wall=config.ETA_WALL,
             beta=config.BETA,
             d_safe=config.D_SAFE,
+            d_wall=config.D_WALL,
             p=config.P,
             w_g=config.W_G,
             w_r=config.W_R,
@@ -266,7 +274,7 @@ def main():
         choice = input("Enter choice (1 or 2): ").strip()
 
         # Create simulation (using config defaults)
-        sim = ForceBasedSimulation(total_agents=200)
+        sim = ForceBasedSimulation(total_agents=config.TOTAL_AGENTS)
 
         if choice == "2":
             sim.run_step_by_step_simulation(max_steps=50)

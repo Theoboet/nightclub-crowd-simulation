@@ -37,6 +37,7 @@ class Agent:
         smoker: Whether the agent smokes (label only, no effect yet)
         type: Current agent type (dancer, drinker, wallflower)
         payoff: Current reward value based on type and zone
+        gaina_level: Level of "gaina" (0.0 to 1.0) - affects dancers' desire to be near DJ
     """
     id: str
     position: Tuple[float, float]
@@ -44,6 +45,7 @@ class Agent:
     smoker: bool
     type: AgentType
     payoff: float = 0.0
+    gaina_level: float = 0.0
 
     def get_position(self) -> Tuple[float, float]:
         """Get current position."""
@@ -123,22 +125,38 @@ class AgentInitializer:
         if random_seed is not None:
             np.random.seed(random_seed)
 
-    def create_crowded_population(self, total_agents: int = 300) -> List[Agent]:
+    def create_crowded_population(self, total_agents: int = 300,
+                                  dancer_proportion: float = None,
+                                  drinker_proportion: float = None,
+                                  wallflower_proportion: float = None) -> List[Agent]:
         """Create a large population of agents for a crowded simulation.
 
         Args:
             total_agents: Total number of agents to create (default: 300 for crowded)
+            dancer_proportion: Proportion of dancers (defaults to config)
+            drinker_proportion: Proportion of drinkers (defaults to config)
+            wallflower_proportion: Proportion of wallflowers (defaults to config)
 
         Returns:
             List of initialized agents
         """
+        import config
+
         agents = []
+
+        # Use config values if not provided
+        if dancer_proportion is None:
+            dancer_proportion = config.DANCER_PROPORTION
+        if drinker_proportion is None:
+            drinker_proportion = config.DRINKER_PROPORTION
+        if wallflower_proportion is None:
+            wallflower_proportion = config.WALLFLOWER_PROPORTION
 
         # Define type ratios for a crowded nightclub
         type_ratios = {
-            AgentType.DANCER: 0.50,      # 50% dancers - main activity
-            AgentType.DRINKER: 0.35,     # 35% drinkers - popular activity
-            AgentType.WALLFLOWER: 0.15   # 15% wallflowers - observers
+            AgentType.DANCER: dancer_proportion,
+            AgentType.DRINKER: drinker_proportion,
+            AgentType.WALLFLOWER: wallflower_proportion
         }
 
         # Gender ratio (roughly 50-50 with slight female majority)
@@ -170,13 +188,17 @@ class AgentInitializer:
                 # Assign smoker status
                 is_smoker = np.random.random() < smoker_probability
 
+                # Assign gaina level (random between 0.0 and 1.0)
+                gaina = np.random.random()
+
                 # Create agent
                 agent = Agent(
                     id=f"agent_{agent_id:03d}",
                     position=(0.0, 0.0),  # Will be set by placement
                     gender=gender,
                     smoker=is_smoker,
-                    type=agent_type
+                    type=agent_type,
+                    gaina_level=gaina
                 )
 
                 # Place agent in appropriate zone

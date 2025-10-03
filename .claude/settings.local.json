@@ -1,7 +1,11 @@
 {
   "permissions": {
     "allow": [
-      "Bash(python:*)"
+      "Bash(python:*)",
+      "Bash(python3:*)",
+      "Bash(where python)",
+      "Bash(py force_simulation.py)",
+      "Bash(py -m pip install:*)"
     ],
     "deny": [],
     "ask": []

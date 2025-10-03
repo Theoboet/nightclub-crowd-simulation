@@ -21,16 +21,16 @@ class ForceBasedSimulation:
     """Simulation class using force-based movement."""
 
     def __init__(self, total_agents: int = 200,
-                 type_switch_probability: float = 0.002,
-                 max_speed: float = 2.0,
-                 time_step: float = 0.1):
+                 type_switch_probability: float = None,
+                 max_speed: float = None,
+                 time_step: float = None):
         """Initialize the force-based simulation.
 
         Args:
             total_agents: Number of agents in simulation
-            type_switch_probability: Probability of type switching per step
-            max_speed: Maximum agent speed
-            time_step: Simulation time step size
+            type_switch_probability: Probability of type switching per step (defaults to config)
+            max_speed: Maximum agent speed (defaults to config)
+            time_step: Simulation time step size (defaults to config)
         """
         # Set random seed
         np.random.seed(config.RANDOM_SEED)
@@ -42,16 +42,30 @@ class ForceBasedSimulation:
         self.agent_initializer = AgentInitializer(self.environment, config.RANDOM_SEED)
         self.agents = self.agent_initializer.create_crowded_population(total_agents)
 
-        # Create force-based behavior system
+        # Use config values if not provided
+        if type_switch_probability is None:
+            type_switch_probability = config.TYPE_SWITCH_PROBABILITY
+        if max_speed is None:
+            max_speed = config.MAX_SPEED
+
+        # Create force-based behavior system with config parameters
         self.behavior = ForceBehavior(
             environment=self.environment,
             type_switch_probability=type_switch_probability,
-            max_speed=max_speed
+            max_speed=max_speed,
+            k_g=config.K_G,
+            eta=config.ETA,
+            beta=config.BETA,
+            d_safe=config.D_SAFE,
+            p=config.P,
+            w_g=config.W_G,
+            w_r=config.W_R,
+            w_m=config.W_M
         )
         print("Using FORCE-BASED movement approach")
 
         # Simulation parameters
-        self.time_step = time_step
+        self.time_step = time_step if time_step is not None else config.TIME_STEP
         self.current_time = 0.0
         self.max_time = 60.0  # 60 seconds of simulation
 
@@ -251,13 +265,8 @@ def main():
     try:
         choice = input("Enter choice (1 or 2): ").strip()
 
-        # Create simulation
-        sim = ForceBasedSimulation(
-            total_agents=200,
-            type_switch_probability=0.005,
-            max_speed=2.0,
-            time_step=0.1
-        )
+        # Create simulation (using config defaults)
+        sim = ForceBasedSimulation(total_agents=200)
 
         if choice == "2":
             sim.run_step_by_step_simulation(max_steps=50)

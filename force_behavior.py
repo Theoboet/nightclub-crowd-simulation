@@ -191,6 +191,9 @@ class ForceBehavior:
         Returns:
             Goal vector as numpy array
         """
+        # Get current position
+        x, y = agent.get_position()
+
         # Get target zone for agent type
         target_zone_id = self._get_preferred_zone(agent.type)
 
@@ -198,10 +201,15 @@ class ForceBehavior:
             return np.array([0.0, 0.0])
 
         target_zone = self.environment.zones[target_zone_id]
-        target_center = target_zone.get_center()
 
-        # Current position
-        x, y = agent.get_position()
+        # Check if agent is already in their preferred zone
+        current_zone = self.environment.get_zone_by_point(x, y)
+        if current_zone and current_zone.id == target_zone_id:
+            # Agent is already in desired zone - no goal force needed
+            return np.array([0.0, 0.0])
+
+        # Agent is not in preferred zone - guide them to zone center
+        target_center = target_zone.get_center()
 
         # Direction to target
         dx = target_center[0] - x

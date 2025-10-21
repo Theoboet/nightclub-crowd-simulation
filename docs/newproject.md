@@ -1,4 +1,4 @@
-
+ 
 # Implementation Guide 1 – Force-Based Movement
 
 This method treats movement as a sum of vectors (goal, repulsion, momentum).  

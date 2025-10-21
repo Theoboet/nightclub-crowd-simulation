@@ -12,7 +12,7 @@ import random
 import math
 
 from environment import Environment
-from agents import Agent, AgentType
+from agents import Agent, AgentType, Group
 import config
 
 
@@ -24,12 +24,18 @@ class ForceBehavior:
                  max_speed: float = 2.0,
                  k_g: float = 1.0,      # Goal force strength
                  k_dj: float = 1.5,     # DJ attraction strength
+                 k_flow: float = 1.0,   # Flow-following strength
                  eta: float = 5.0,      # Repulsion force strength
                  eta_wall: float = 3.0, # Wall repulsion force strength
                  beta: float = 0.7,     # Momentum coefficient
                  d_safe: float = 1.5,   # Safe distance for repulsion
                  d_wall: float = 2.0,   # Wall distance for repulsion
+                 d_flow: float = 2.5,   # Flow-following radius
+                 collision_radius: float = 0.4,  # Collision detection radius
+                 wait_time: float = 0.2,         # Wait time for collisions
                  p: float = 2.0,        # Repulsion power
+                 flow_min_speed: float = 0.5,      # Minimum speed to follow
+                 flow_min_alignment: float = 0.7,  # Minimum alignment to follow
                  w_g: float = 0.6,      # Goal weight
                  w_r: float = 0.3,      # Repulsion weight
                  w_m: float = 0.1):     # Momentum weight
@@ -41,12 +47,18 @@ class ForceBehavior:
             max_speed: Maximum agent speed
             k_g: Goal vector strength coefficient
             k_dj: DJ attraction strength coefficient
+            k_flow: Flow-following strength coefficient
             eta: Repulsion force strength from other agents
             eta_wall: Repulsion force strength from walls
             beta: Momentum coefficient (velocity persistence)
             d_safe: Safe distance threshold for agent repulsion
             d_wall: Safe distance threshold for wall repulsion
+            d_flow: Flow-following radius
+            collision_radius: Hard collision detection radius
+            wait_time: Wait time for collision avoidance
             p: Power for repulsion force calculation
+            flow_min_speed: Minimum speed to be worth following
+            flow_min_alignment: Minimum alignment to follow someone
             w_g: Weight for goal component
             w_r: Weight for repulsion component
             w_m: Weight for momentum component
@@ -58,12 +70,18 @@ class ForceBehavior:
         # Force parameters
         self.k_g = k_g
         self.k_dj = k_dj
+        self.k_flow = k_flow
         self.eta = eta
         self.eta_wall = eta_wall
         self.beta = beta
         self.d_safe = d_safe
         self.d_wall = d_wall
+        self.d_flow = d_flow
+        self.collision_radius = collision_radius
+        self.wait_time = wait_time
         self.p = p
+        self.flow_min_speed = flow_min_speed
+        self.flow_min_alignment = flow_min_alignment
 
         # Weights
         self.w_g = w_g
@@ -73,26 +91,62 @@ class ForceBehavior:
         # Store agent velocities
         self.agent_velocities = {}
 
-    def update_agent_behavior(self, agent: Agent, time_step: float, all_agents: List[Agent]) -> None:
+        # Store agent wait times
+        self.agent_wait_until = {}
+
+        # Store groups
+        self.groups: Dict[str, Group] = {}
+
+    def update_agent_behavior(self, agent: Agent, time_step: float, all_agents: List[Agent], current_time: float = 0.0) -> None:
         """Update a single agent's behavior using force-based movement.
 
         Args:
             agent: Agent to update
             time_step: Current time step
             all_agents: List of all agents for neighbor calculation
+            current_time: Current simulation time
         """
         # Update payoff for display purposes
         agent.update_payoff(self.environment)
 
-        # Check for type switching
+        # Track if agent has reached their preferred zone
+        self._update_preferred_zone_status(agent)
+
+        # Check for type switching (handles both solo and group agents)
         if self._should_switch_type(agent):
-            self._switch_agent_type(agent)
+            self._switch_agent_type(agent, all_agents)
 
         # Apply force-based movement
-        self._move_agent_force_based(agent, time_step, all_agents)
+        self._move_agent_force_based(agent, time_step, all_agents, current_time)
+
+    def _update_preferred_zone_status(self, agent: Agent) -> None:
+        """Check if agent is in their preferred zone and update tracking flag.
+
+        Args:
+            agent: Agent to check
+        """
+        # If already marked as having reached preferred zone, no need to check again
+        if agent.has_reached_preferred_zone:
+            return
+
+        # Get current zone
+        x, y = agent.get_position()
+        current_zone = self.environment.get_zone_by_point(x, y)
+
+        if current_zone is None:
+            return
+
+        # Get preferred zone for this agent type
+        preferred_zone_id = self._get_preferred_zone(agent.type)
+
+        # Check if agent is in their preferred zone
+        if current_zone.id == preferred_zone_id:
+            agent.has_reached_preferred_zone = True
 
     def _should_switch_type(self, agent: Agent) -> bool:
         """Determine if agent should switch type based on probability.
+
+        Agent cannot switch types until they have reached their preferred zone at least once.
 
         Args:
             agent: Agent to check
@@ -100,56 +154,125 @@ class ForceBehavior:
         Returns:
             True if agent should switch type
         """
-        # Base switching probability
-        if random.random() > self.type_switch_probability:
+        # Agents cannot switch until they've reached their preferred zone
+        if not agent.has_reached_preferred_zone:
             return False
 
-        # Additional logic: switch if payoff is very low
-        if agent.payoff < 3.0:
-            # Higher chance to switch if unhappy
-            return random.random() < 0.1  # 10% chance when unhappy
+        # Use configured switching probability
+        return random.random() < self.type_switch_probability
 
-        return True
+    def _switch_agent_type(self, agent: Agent, all_agents: List[Agent]) -> None:
+        """Switch agent to a different type based on configured proportions.
 
-    def _switch_agent_type(self, agent: Agent) -> None:
-        """Switch agent to a different type.
+        For group members: group vote with majority rule.
+        For solo agents: switch immediately.
 
         Args:
             agent: Agent to switch
+            all_agents: All agents (needed for group voting)
         """
-        # Get all possible types except current
-        available_types = [t for t in AgentType if t != agent.type]
+        # Choose new type based on configured proportions
+        new_type = self._choose_new_type(agent.type)
 
-        # Choose new type randomly
-        new_type = random.choice(available_types)
+        # Solo agent - switch immediately
+        if agent.group_id is None:
+            # Only actually switch if new type is different
+            if new_type != agent.type:
+                agent.type = new_type
+                agent.has_reached_preferred_zone = False  # Reset since new preferred zone
+            agent.update_payoff(self.environment)
+            return
 
-        # Special logic: if agent is in a specific zone, prefer matching type
-        x, y = agent.get_position()
-        current_zone = self.environment.get_zone_by_point(x, y)
+        # Group agent - need group vote
+        if agent.group_id not in self.groups:
+            # Group doesn't exist somehow, switch solo
+            if new_type != agent.type:
+                agent.type = new_type
+                agent.has_reached_preferred_zone = False  # Reset since new preferred zone
+            agent.update_payoff(self.environment)
+            return
 
-        if current_zone:
-            if current_zone.role == 'dance' and AgentType.DANCER in available_types:
-                new_type = AgentType.DANCER
-            elif current_zone.role == 'bar' and AgentType.DRINKER in available_types:
-                new_type = AgentType.DRINKER
-            elif current_zone.role in ['smoking', 'bathroom'] and AgentType.WALLFLOWER in available_types:
-                new_type = AgentType.WALLFLOWER
+        group = self.groups[agent.group_id]
+        group_members = [a for a in all_agents if a.id in group.member_ids]
 
-        agent.type = new_type
-        # Update payoff immediately after type change
-        agent.update_payoff(self.environment)
+        # Count votes
+        votes_for = 1  # Initiating agent votes yes
+        votes_against = 0
 
-    def _move_agent_force_based(self, agent: Agent, time_step: float, all_agents: List[Agent]) -> None:
-        """Move agent using force-based approach.
+        for other in group_members:
+            if other.id == agent.id:
+                continue  # Already counted
+
+            # Each member has GROUP_AGREE_PROBABILITY chance to agree
+            if random.random() < config.GROUP_AGREE_PROBABILITY:
+                votes_for += 1
+            else:
+                votes_against += 1
+
+        # Majority rule
+        if votes_for > votes_against:
+            # Majority agrees - entire group switches
+            for member in group_members:
+                # Only reset flag if type actually changes
+                if new_type != member.type:
+                    member.type = new_type
+                    member.has_reached_preferred_zone = False  # Reset since new preferred zone
+                else:
+                    member.type = new_type
+                member.update_payoff(self.environment)
+        # else: Majority disagrees - no one switches (peer pressure)
+
+    def _choose_new_type(self, current_type: AgentType) -> AgentType:
+        """Choose a new agent type based on configured proportions.
+
+        Agent can "switch" to the same type (stay the same) based on proportions.
+        This maintains population balance over time.
+
+        Args:
+            current_type: Current agent type
+
+        Returns:
+            New agent type (may be same as current)
+        """
+        # Use configured proportions directly (including current type)
+        proportions = {
+            AgentType.DANCER: config.DANCER_PROPORTION,
+            AgentType.DRINKER: config.DRINKER_PROPORTION,
+            AgentType.WALLFLOWER: config.WALLFLOWER_PROPORTION
+        }
+
+        # Choose based on proportions
+        rand = random.random()
+        cumulative = 0.0
+        new_type = AgentType.DANCER  # fallback
+
+        for agent_type, prob in proportions.items():
+            cumulative += prob
+            if rand <= cumulative:
+                new_type = agent_type
+                break
+
+        return new_type
+
+    def _move_agent_force_based(self, agent: Agent, time_step: float, all_agents: List[Agent], current_time: float) -> None:
+        """Move agent using force-based approach with collision detection.
 
         Args:
             agent: Agent to move
             time_step: Time step for movement calculation
             all_agents: All agents for neighbor detection
+            current_time: Current simulation time
         """
         # Get current position and velocity
         x, y = agent.get_position()
         agent_id = agent.id
+
+        # Check if agent is waiting due to collision
+        wait_until = self.agent_wait_until.get(agent_id, 0.0)
+        if current_time < wait_until:
+            # Agent is still waiting, don't move
+            self.agent_velocities[agent_id] = np.array([0.0, 0.0])
+            return
 
         # Get previous velocity (default to zero if first time)
         v_prev = self.agent_velocities.get(agent_id, np.array([0.0, 0.0]))
@@ -160,28 +283,60 @@ class ForceBehavior:
         # Step 2: Compute DJ attraction vector (for dancers with high gaina)
         v_dj = self._compute_dj_attraction(agent)
 
-        # Step 3: Compute repulsion vector from other agents
+        # Step 3: Compute flow-following vector (follow nearby agents moving same direction)
+        v_flow = self._compute_flow_force(agent, all_agents, v_goal)
+
+        # Step 4: Compute repulsion vector from other agents
         v_rep = self._compute_repulsion_vector(agent, all_agents)
 
-        # Step 4: Compute wall repulsion vector
+        # Step 5: Compute wall repulsion vector
         v_wall = self._compute_wall_repulsion(agent)
 
-        # Step 5: Compute momentum vector
+        # Step 6: Compute group cohesion vector (attraction to group center)
+        v_group = self._compute_group_cohesion(agent, all_agents)
+
+        # Step 7: Compute momentum vector
         v_mom = self.beta * v_prev
 
-        # Step 6: Combine forces (DJ attraction added to goal, wall repulsion added to regular repulsion)
-        v_combined = (self.w_g * (v_goal + v_dj) +
+        # Step 8: Combine forces (DJ + flow + group added to goal, wall repulsion added to regular repulsion)
+        v_combined = (self.w_g * (v_goal + v_dj + v_flow + v_group) +
                      self.w_r * (v_rep + v_wall) +
                      self.w_m * v_mom)
 
-        # Step 5: Clamp to max speed
+        # Step 8: Clamp to max speed
         v_new = self._clamp_to_max_speed(v_combined)
 
-        # Step 6: Update position
+        # Step 9: Calculate new position
         new_x = x + v_new[0] * time_step
         new_y = y + v_new[1] * time_step
 
-        # Boundary check
+        # Step 10: Check for collisions with other agents
+        my_speed = np.linalg.norm(v_new)
+        collision_detected = False
+
+        for other_agent in all_agents:
+            if other_agent.id == agent_id:
+                continue
+
+            ox, oy = other_agent.get_position()
+            distance = np.sqrt((new_x - ox)**2 + (new_y - oy)**2)
+
+            # Collision detected
+            if distance < self.collision_radius:
+                collision_detected = True
+
+                # Compare speeds - slower agent waits
+                other_velocity = self.agent_velocities.get(other_agent.id, np.array([0.0, 0.0]))
+                other_speed = np.linalg.norm(other_velocity)
+
+                if my_speed < other_speed:
+                    # This agent is slower - make it wait
+                    self.agent_wait_until[agent_id] = current_time + self.wait_time
+                    self.agent_velocities[agent_id] = np.array([0.0, 0.0])
+                    return
+                # else: this agent is faster, let it continue and the other will wait
+
+        # Step 11: Boundary check
         if (0 <= new_x <= self.environment.width and
             0 <= new_y <= self.environment.height):
 
@@ -287,6 +442,80 @@ class ForceBehavior:
 
         return attraction_strength * direction
 
+    def _compute_flow_force(self, agent: Agent, all_agents: List[Agent], goal_vector: np.ndarray) -> np.ndarray:
+        """Compute flow-following force - attraction to nearby agents moving in similar direction.
+
+        Args:
+            agent: Agent to compute flow force for
+            all_agents: All agents in simulation
+            goal_vector: Agent's goal vector (desired direction)
+
+        Returns:
+            Flow-following vector as numpy array
+        """
+        # If agent has no goal, they don't follow anyone
+        goal_magnitude = np.linalg.norm(goal_vector)
+        if goal_magnitude < 0.01:
+            return np.array([0.0, 0.0])
+
+        # Normalize goal direction
+        goal_direction = goal_vector / goal_magnitude
+
+        x, y = agent.get_position()
+        agent_id = agent.id
+
+        # Accumulate attraction to nearby moving agents
+        flow_force = np.array([0.0, 0.0])
+
+        for other_agent in all_agents:
+            if other_agent.id == agent_id:
+                continue
+
+            # Get other agent's position and velocity
+            ox, oy = other_agent.get_position()
+
+            # Calculate distance
+            dx = ox - x
+            dy = oy - y
+            distance = np.sqrt(dx**2 + dy**2)
+
+            # Only consider nearby agents
+            if distance > self.d_flow or distance < 0.1:
+                continue
+
+            # Get other agent's velocity (momentum)
+            other_velocity = self.agent_velocities.get(other_agent.id, np.array([0.0, 0.0]))
+            other_speed = np.linalg.norm(other_velocity)
+
+            # Only follow agents that are moving fast enough
+            if other_speed < self.flow_min_speed:
+                continue
+
+            # Normalize other agent's direction
+            other_direction = other_velocity / other_speed
+
+            # Calculate alignment between goal and other's movement
+            # dot product gives cosine of angle between vectors
+            alignment = np.dot(goal_direction, other_direction)
+
+            # Only follow if moving in similar direction
+            if alignment < self.flow_min_alignment:
+                continue
+
+            # Calculate attraction toward this agent
+            # Strength based on: alignment, other's speed, and distance
+            direction_to_other = np.array([dx / distance, dy / distance])
+
+            # Weight by alignment and speed
+            strength = self.k_flow * alignment * (other_speed / self.max_speed)
+
+            # Falloff with distance
+            distance_factor = 1.0 - (distance / self.d_flow)
+
+            flow_force += strength * distance_factor * direction_to_other
+
+        return flow_force
+
     def _compute_repulsion_vector(self, agent: Agent, all_agents: List[Agent]) -> np.ndarray:
         """Compute repulsion force from nearby agents.
 
@@ -364,6 +593,62 @@ class ForceBehavior:
             v_wall[1] -= magnitude
 
         return v_wall
+
+    def _compute_group_cohesion(self, agent: Agent, all_agents: List[Agent]) -> np.ndarray:
+        """Compute group cohesion force - attraction to group center.
+
+        Spring-like force:
+        - Too far apart (> D_GROUP_MAX): no force
+        - At target distance (D_GROUP_TARGET): zero force
+        - Too close (< D_GROUP_TARGET): gentle repulsion
+        - Between target and max: attraction
+
+        Args:
+            agent: Agent to compute group force for
+            all_agents: All agents in simulation
+
+        Returns:
+            Group cohesion vector as numpy array
+        """
+        # Solo agents have no group force
+        if agent.group_id is None:
+            return np.array([0.0, 0.0])
+
+        # Get group
+        if agent.group_id not in self.groups:
+            return np.array([0.0, 0.0])
+
+        group = self.groups[agent.group_id]
+
+        # Calculate group center
+        group_center = group.get_center(all_agents)
+
+        # Direction to center
+        x, y = agent.get_position()
+        dx = group_center[0] - x
+        dy = group_center[1] - y
+        distance = np.sqrt(dx**2 + dy**2)
+
+        if distance < 0.1:  # Already at center
+            return np.array([0.0, 0.0])
+
+        # Spring-like force: F = k * (distance - d_target)
+        # Positive = attraction, Negative = repulsion
+        d_target = config.D_GROUP_TARGET
+        d_max = config.D_GROUP_MAX
+        k_group = config.K_GROUP
+
+        if distance > d_max:
+            # Too far - no force (group too spread out)
+            return np.array([0.0, 0.0])
+
+        # Calculate spring force magnitude
+        force_magnitude = k_group * (distance - d_target) / distance
+
+        # Normalize direction
+        direction = np.array([dx / distance, dy / distance])
+
+        return force_magnitude * direction
 
     def _clamp_to_max_speed(self, velocity: np.ndarray) -> np.ndarray:
         """Clamp velocity to maximum speed.

@@ -4,13 +4,56 @@ This module defines agents and their initialization according to Step 2 requirem
 Based on the simplified agent specification with 3 types: Dancer, Drinker, Wallflower.
 """
 
-from typing import List, Dict, Tuple, Optional
-from dataclasses import dataclass
+from typing import List, Dict, Tuple, Optional, Set
+from dataclasses import dataclass, field
 import numpy as np
 from enum import Enum
 
 from environment import Environment
 import config
+
+
+class Group:
+    """Represents a social group of agents who move together.
+
+    Attributes:
+        id: Unique group identifier
+        member_ids: Set of agent IDs in this group
+    """
+    def __init__(self, group_id: str, member_ids: Optional[Set[str]] = None):
+        self.id = group_id
+        self.member_ids = member_ids if member_ids else set()
+
+    def add_member(self, agent_id: str) -> None:
+        """Add an agent to the group."""
+        self.member_ids.add(agent_id)
+
+    def remove_member(self, agent_id: str) -> None:
+        """Remove an agent from the group."""
+        self.member_ids.discard(agent_id)
+
+    def get_center(self, agents: List['Agent']) -> Tuple[float, float]:
+        """Calculate the center position of the group.
+
+        Args:
+            agents: List of all agents
+
+        Returns:
+            (x, y) center position
+        """
+        member_agents = [a for a in agents if a.id in self.member_ids]
+
+        if not member_agents:
+            return (0.0, 0.0)
+
+        avg_x = sum(a.position[0] for a in member_agents) / len(member_agents)
+        avg_y = sum(a.position[1] for a in member_agents) / len(member_agents)
+
+        return (avg_x, avg_y)
+
+    def size(self) -> int:
+        """Get number of members in group."""
+        return len(self.member_ids)
 
 
 class AgentType(Enum):
@@ -38,6 +81,8 @@ class Agent:
         type: Current agent type (dancer, drinker, wallflower)
         payoff: Current reward value based on type and zone
         gaina_level: Level of "gaina" (0.0 to 1.0) - affects dancers' desire to be near DJ
+        group_id: ID of the social group this agent belongs to (None if solo)
+        has_reached_preferred_zone: Whether agent has reached their preferred zone at least once
     """
     id: str
     position: Tuple[float, float]
@@ -46,6 +91,8 @@ class Agent:
     type: AgentType
     payoff: float = 0.0
     gaina_level: float = 0.0
+    group_id: Optional[str] = None
+    has_reached_preferred_zone: bool = False
 
     def get_position(self) -> Tuple[float, float]:
         """Get current position."""
@@ -128,7 +175,7 @@ class AgentInitializer:
     def create_crowded_population(self, total_agents: int = 300,
                                   dancer_proportion: float = None,
                                   drinker_proportion: float = None,
-                                  wallflower_proportion: float = None) -> List[Agent]:
+                                  wallflower_proportion: float = None) -> Tuple[List[Agent], Dict[str, Group]]:
         """Create a large population of agents for a crowded simulation.
 
         Args:
@@ -162,8 +209,8 @@ class AgentInitializer:
         # Gender ratio (roughly 50-50 with slight female majority)
         gender_ratio_female = 0.52
 
-        # Smoker probability
-        smoker_probability = 0.20
+        # Smoker probability (use config value)
+        smoker_probability = config.SMOKER_PROBABILITY
 
         # Calculate number of agents per type
         type_counts = {}
@@ -210,7 +257,10 @@ class AgentInitializer:
                 agents.append(agent)
                 agent_id += 1
 
-        return agents
+        # Assign agents to groups
+        groups = self._create_groups(agents)
+
+        return agents, groups
 
     def _place_agent_by_type(self, agent: Agent) -> None:
         """Place an agent in a zone appropriate for their type.
@@ -245,7 +295,59 @@ class AgentInitializer:
             # Last resort: center of environment
             agent.set_position(self.environment.width / 2, self.environment.height / 2)
 
-    def create_balanced_population(self, total_agents: int = 150) -> List[Agent]:
+    def _create_groups(self, agents: List[Agent]) -> Dict[str, Group]:
+        """Assign agents to social groups.
+
+        Args:
+            agents: List of all agents
+
+        Returns:
+            Dictionary mapping group_id to Group objects
+        """
+        import random
+
+        groups = {}
+
+        # Calculate number of agents to put in groups
+        num_grouped = int(len(agents) * config.GROUP_PROPORTION)
+        num_solo = len(agents) - num_grouped
+
+        # Shuffle agents
+        shuffled = agents.copy()
+        random.shuffle(shuffled)
+
+        # Solo agents (first num_solo agents)
+        for i in range(num_solo):
+            shuffled[i].group_id = None
+
+        # Group agents (remaining agents)
+        grouped_agents = shuffled[num_solo:]
+        group_id = 0
+
+        while grouped_agents:
+            # Random group size between MIN and MAX
+            group_size = random.randint(config.MIN_GROUP_SIZE, config.MAX_GROUP_SIZE)
+            group_size = min(group_size, len(grouped_agents))  # Don't exceed remaining
+
+            # Create group
+            group = Group(group_id=f"group_{group_id}")
+
+            # Assign agents to this group
+            for _ in range(group_size):
+                if not grouped_agents:
+                    break
+                agent = grouped_agents.pop(0)
+                agent.group_id = group.id
+                group.add_member(agent.id)
+
+            groups[group.id] = group
+            group_id += 1
+
+        print(f"Created {len(groups)} groups with {num_grouped} total members, {num_solo} solo agents")
+
+        return groups
+
+    def create_balanced_population(self, total_agents: int = 150) -> Tuple[List[Agent], Dict[str, Group]]:
         """Create a balanced population for testing.
 
         Args:
@@ -282,7 +384,10 @@ class AgentInitializer:
                 agents.append(agent)
                 agent_id += 1
 
-        return agents
+        # Assign agents to groups
+        groups = self._create_groups(agents)
+
+        return agents, groups
 
     def validate_agent_placement(self, agents: List[Agent]) -> List[str]:
         """Validate that all agents are placed in valid zones.

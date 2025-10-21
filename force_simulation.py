@@ -40,7 +40,7 @@ class ForceBasedSimulation:
 
         # Initialize agents
         self.agent_initializer = AgentInitializer(self.environment, config.RANDOM_SEED)
-        self.agents = self.agent_initializer.create_crowded_population(
+        self.agents, groups = self.agent_initializer.create_crowded_population(
             total_agents=total_agents,
             dancer_proportion=config.DANCER_PROPORTION,
             drinker_proportion=config.DRINKER_PROPORTION,
@@ -60,16 +60,24 @@ class ForceBasedSimulation:
             max_speed=max_speed,
             k_g=config.K_G,
             k_dj=config.K_DJ,
+            k_flow=config.K_FLOW,
             eta=config.ETA,
             eta_wall=config.ETA_WALL,
             beta=config.BETA,
             d_safe=config.D_SAFE,
             d_wall=config.D_WALL,
+            d_flow=config.D_FLOW,
+            collision_radius=config.COLLISION_RADIUS,
+            wait_time=config.WAIT_TIME,
             p=config.P,
+            flow_min_speed=config.FLOW_MIN_SPEED,
+            flow_min_alignment=config.FLOW_MIN_ALIGNMENT,
             w_g=config.W_G,
             w_r=config.W_R,
             w_m=config.W_M
         )
+        # Store groups in behavior system
+        self.behavior.groups = groups
         print("Using FORCE-BASED movement approach")
 
         # Simulation parameters
@@ -131,7 +139,7 @@ class ForceBasedSimulation:
 
         # Update all agents using force-based approach
         for agent in self.agents:
-            self.behavior.update_agent_behavior(agent, self.time_step, self.agents)
+            self.behavior.update_agent_behavior(agent, self.time_step, self.agents, self.current_time)
 
         # Update visualization
         self._update_visualization()
@@ -218,7 +226,7 @@ class ForceBasedSimulation:
 
             # Update all agents
             for agent in self.agents:
-                self.behavior.update_agent_behavior(agent, self.time_step, self.agents)
+                self.behavior.update_agent_behavior(agent, self.time_step, self.agents, self.current_time)
 
             # Update visualization
             self._update_visualization()

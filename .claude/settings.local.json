@@ -24,7 +24,8 @@
       "Bash(move ideasthatilike.md docs )",
       "Bash(move:*)",
       "Bash(find:*)",
-      "Bash(git add:*)"
+      "Bash(git add:*)",
+      "Bash(git commit:*)"
     ],
     "deny": [],
     "ask": []

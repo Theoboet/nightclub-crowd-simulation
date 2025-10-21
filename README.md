@@ -3,8 +3,6 @@
 > **A physics-based multi-agent simulation modeling crowd dynamics in entertainment venues using force-based movement and thermodynamic principles**
 
 [![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
 
 ## Overview
 
@@ -38,14 +36,6 @@ This project implements a sophisticated agent-based simulation of crowd behavior
 ### Setup
 
 ```bash
-# Clone the repository
-git clone https://github.com/YOUR_USERNAME/nightclub-crowd-simulation.git
-cd nightclub-crowd-simulation
-
-# Create virtual environment (recommended)
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-
 # Install dependencies
 pip install -r requirements.txt
 ```
@@ -247,39 +237,11 @@ def _compute_custom_force(self, agent: Agent) -> np.ndarray:
 - [ ] Multi-level venues (stairs, elevators)
 - [ ] Dynamic environment (zone capacity limits, moving obstacles)
 
-## Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request. For major changes, please open an issue first to discuss what you would like to change.
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines (optional).
-
-## License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
 ## Acknowledgments
 
 - Inspired by social force models (Helbing et al.)
 - Fluid dynamics analysis techniques from computational physics
 - Statistical mechanics principles from Boltzmann and Gibbs
-
-## Citation
-
-If you use this code in your research, please cite:
-
-```bibtex
-@software{nightclub_simulation,
-  author = {Your Name},
-  title = {Nightclub Crowd Simulation: Physics-Based Multi-Agent Modeling},
-  year = {2025},
-  url = {https://github.com/YOUR_USERNAME/nightclub-crowd-simulation}
-}
-```
-
-## Contact
-
-- GitHub: [@YOUR_USERNAME](https://github.com/YOUR_USERNAME)
-- Email: your.email@example.com
 
 ---
 

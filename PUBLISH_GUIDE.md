@@ -22,7 +22,7 @@ Open terminal/command prompt in your project folder:
 cd "C:\Users\theob\Desktop\modellazione 2"
 
 # Add GitHub remote (replace YOUR_USERNAME with your actual GitHub username!)
-git remote add origin https://github.com/YOUR_USERNAME/nightclub-crowd-simulation.git
+git remote add origin https://github.com/theoboet/nightclub-crowd-simulation.git
 
 # Rename branch to main (if needed)
 git branch -M main
